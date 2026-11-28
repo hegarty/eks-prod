@@ -1,6 +1,6 @@
 locals {
   module_path    = "eks/cluster"
-  module_version = "v1.0.0"
+  module_version = "v1.1.0"
 }
 
 dependency "iam" {
