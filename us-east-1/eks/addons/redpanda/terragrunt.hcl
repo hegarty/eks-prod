@@ -53,6 +53,25 @@ inputs = {
     statefulset = {
       replicas = 1
 
+      # Single broker = every pod move is a full outage, so keep it off
+      # anything that moves pods on its own:
+      # - on-demand only: a spot reclaim is involuntary (2-minute notice)
+      #   and nothing below can block it.
+      # - do-not-disrupt: Karpenter won't voluntarily disrupt (consolidate,
+      #   drift-replace) the node this pod is on. Consolidation moved the
+      #   broker twice in 12h on 2026-11-27/28 before this landed. Cost:
+      #   Karpenter can't right-size that node while Redpanda is on it.
+      # The chart's PDB (budget.maxUnavailable: 1) can't help on a single
+      # replica, and 0 would hang node-group upgrades on drain.
+      nodeSelector = {
+        "karpenter.sh/capacity-type" = "on-demand"
+      }
+      podTemplate = {
+        annotations = {
+          "karpenter.sh/do-not-disrupt" = "true"
+        }
+      }
+
       # This one IS read by the chart template (unlike startupProbe above)
       # - keeping it for when the probe handoff reaches readiness, same
       # curl -m 5 vs. default-1s mismatch would otherwise recur there too.
