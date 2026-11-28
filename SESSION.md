@@ -350,9 +350,41 @@ plan result) is the single most consequential finding of this whole
 session, since it's what caused several "fixed the bug but resume skipped
 retrying it anyway" false starts before it was found and fixed.
 
-## Known gap: container logs and Kubernetes Events are not captured anywhere durable
+## Logs & Events pipeline (closed 2026-11-28; was a known gap)
 
-Neither is shipped into Loki (or anywhere else) today. Found while trying
+**Now live** — container logs and Kubernetes Events go to BOTH Loki (fast,
+72h, dies with the cluster) and CloudWatch (durable, 30d, retained across
+`eks-lifecycle down`). Full Ops/DevEx write-up is in the eks-prod PR that
+landed it; the short version:
+- `addons/otel_agent` — NEW DaemonSet (`otel-agent`), tails
+  `/var/log/pods/*` on every node (checkpoints in hostPath
+  `/var/lib/otelcol`), adds k8s metadata, derives `service.name` from the
+  owning workload → Loki (OTLP) + CloudWatch `/aws/eks/eks-prod/containers`
+  (one stream per node — the exporter can't route per pod).
+- `addons/otel_collector` — now also watches Events (`k8sobjects`, preset
+  `kubernetesEvents`; strips `managedFields`) → Loki
+  (`{service_name="k8s-events"}`) + CloudWatch `/aws/eks/eks-prod/events`.
+  **Must stay at 1 replica** (a second would duplicate every event). App
+  OTLP logs moved to pipeline `logs/otlp`; `loki` exporter replaced by
+  `otlphttp` → Loki's native `/otlp`.
+- `addons/loki` — compactor retention enabled. `retention_period: 72h` was
+  never enforced before (nothing was ever deleted).
+- `logging/cloudwatch_log_groups` (module `cloudwatch/log_groups`) +
+  `logging/pod_identity/{otel_agent,otel_collector}` — write-only IAM per
+  log group. Log groups are `foundation`/`retain` in eks-lifecycle.
+- Gotchas: `${env:X}` in collector config must be written `$$${env:X}` in
+  terragrunt.hcl; the chart's presets attach to the pipeline named exactly
+  `logs`; validate a rendered config with
+  `otelcol-contrib validate --config="yaml:<json>"` inside a running
+  collector pod (stand in values for env vars/hostPaths it lacks).
+- Known limits: events are watched from "now" — anything while the
+  collector is down isn't backfilled (API keeps ~1h; not replayed). Agent
+  reads new lines only (`start_at: end`) on first start; checkpoints make
+  restarts gap-free after that.
+
+### Original gap description (kept for context)
+
+Neither was shipped into Loki (or anywhere else). Found while trying
 to retroactively review logs from nodes Karpenter had already cycled out
 during this session's investigation — they're genuinely gone, not just
 hard to find.
@@ -377,9 +409,7 @@ hard to find.
   like `kubernetes-event-exporter` — feeding the same already-wired
   `logs → loki` pipeline.
 
-Neither is implemented. Flagging as a real, concrete gap (not hypothetical)
-given how much of this session's own debugging depended on catching
-ephemeral state before it disappeared.
+Both are now implemented exactly along these lines (see above).
 
 ## Commit/PR history — everything from this session is now merged
 
@@ -424,10 +454,11 @@ iteration, it matters for anyone doing a clean checkout later.
    Karpenter provisions~~ — done 2026-11-28, on spot (see above). Next:
    the application layer (`ROADMAP.md` item 6 —
    `shop_ingestor`/`shop_analytics`/`shop_notifier` have no charts yet).
-2. Decide whether to close the container-log/Kubernetes-Events observability
-   gap now (see above) or defer it — it's real, but net-new scope, not a
-   blocker for anything currently in progress. Felt directly on 2026-11-28:
-   logs from Karpenter's extra test nodes were gone once they consolidated.
+2. ~~Close the container-log/Kubernetes-Events gap~~ — done 2026-11-28
+   (Loki + CloudWatch). Follow-ups: Grafana dashboards/alerts on top of it
+   (e.g. alert on `Warning` events, OOMKilled, BackOff), and once apps exist,
+   have them emit JSON logs so `| json` / Insights fields work without
+   regexes.
 3. ~~Module tags~~ — **fixed 2026-11-28; a clean checkout now works.**
    Was: 17 referenced tags missing, and `eks/cluster`/`eks/node_group`
    `v1.0.0` stale (predating `cluster_security_group_tags` /
