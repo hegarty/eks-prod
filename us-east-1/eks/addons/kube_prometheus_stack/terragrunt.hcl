@@ -107,5 +107,56 @@ inputs = {
     kubeStateMetrics = {
       resources = { requests = { cpu = "25m", memory = "64Mi" } }
     }
+
+    # Karpenter observability lives here rather than in addons/karpenter:
+    # the ServiceMonitor CRD comes from this chart, and Karpenter applies
+    # earlier in the graph — enabling the Karpenter chart's own
+    # serviceMonitor would fail on a fresh bring-up. A ServiceMonitor with
+    # no matching Service yet is harmless.
+    #
+    # The chart renders extraManifests through Helm `tpl`, so the dashboard
+    # JSON must never contain "{{" — series names use Grafana's
+    # ${__field.labels.X} display names instead of {{label}} legendFormat.
+    extraManifests = [
+      {
+        apiVersion = "monitoring.coreos.com/v1"
+        kind       = "ServiceMonitor"
+        metadata = {
+          name      = "karpenter"
+          namespace = "observability"
+          # Prometheus' serviceMonitorSelector only matches this label.
+          labels = { release = "kube-prometheus-stack" }
+        }
+        spec = {
+          namespaceSelector = { matchNames = ["kube-system"] }
+          selector = {
+            matchLabels = {
+              "app.kubernetes.io/name"     = "karpenter"
+              "app.kubernetes.io/instance" = "karpenter"
+            }
+          }
+          endpoints = [{ port = "http-metrics", interval = "30s" }]
+        }
+      },
+      {
+        apiVersion = "v1"
+        kind       = "ConfigMap"
+        metadata = {
+          name      = "grafana-dashboard-karpenter"
+          namespace = "observability"
+          # Picked up by the Grafana dashboard sidecar (watches all namespaces).
+          labels = { grafana_dashboard = "1" }
+        }
+        data = {
+          # Terragrunt hands inputs to Terraform as HCL expressions, so a raw
+          # Grafana "${var}" would be parsed as a Terraform interpolation.
+          # Escape every "${" to "$${" so Terraform yields the original "${"
+          # back. HCL only unescapes a "$${" sequence, so below "$${" is the
+          # literal "${" and "$$${" is the literal "$${" (verified with
+          # `terragrunt render-json` + `terraform show -json` on the plan).
+          "karpenter.json" = replace(file("${get_terragrunt_dir()}/dashboards/karpenter.json"), "$${", "$$${")
+        }
+      },
+    ]
   }
 }
