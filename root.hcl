@@ -22,8 +22,11 @@ locals {
   # Same pattern as ~/projects/hegarty/eks/root.hcl. $MODULE_SOURCE (a local
   # checkout of the terraform repo) is the normal path for local iteration;
   # unset, this resolves to the real tagged-module git source.
+  # get_env() with no default *errors* when the variable is unset (it never
+  # returns null), so the default "" is what makes the remote fallback
+  # reachable at all.
   remote_source = "git::ssh://git@github.com/hegarty/terraform.git"
-  module_source = get_env("MODULE_SOURCE") != null ? "${get_env("MODULE_SOURCE")}/%s" : "${local.remote_source}//%s"
+  module_source = get_env("MODULE_SOURCE", "") != "" ? "${get_env("MODULE_SOURCE")}/%s" : "${local.remote_source}//%s"
 }
 
 # Generate an AWS provider block
