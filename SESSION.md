@@ -2,7 +2,10 @@
 
 Read this first if picking up this project cold. This cluster went from
 "nothing applied" to a fully applied platform layer in one long session
-(2026-11-22 through 2026-11-27) — almost every real bug below was found by
+(2026-11-22 through 2026-11-27), then got Karpenter observability, working
+spot capacity, and Redpanda placement protection on 2026-11-28 (see
+"Karpenter: observability, spot, and over-provisioning" below) — almost
+every real bug below was found by
 actually running `eks-lifecycle` against live AWS, not by code review. Full
 blow-by-blow is in the conversation history; this file is the durable
 summary.
@@ -21,7 +24,7 @@ Brought up and operated via [`hegarty/eks-lifecycle`](https://github.com/hegarty
 repo's own `SESSION.md` for the orchestrator-level bug found and fixed
 during this same session.
 
-## Current infrastructure state (as of 2026-11-27)
+## Current infrastructure state (as of 2026-11-28)
 
 **Live and healthy**: VPC/networking, EKS cluster (`eks-prod`, k8s 1.37),
 IAM, security groups, static system node group (`t4g.xlarge`, resized up
@@ -46,12 +49,15 @@ completed end to end. Verified live afterwards:
 - `datadir-redpanda-0` survived the Redpanda reinstall (same PV, original
   age) — the broker reattached to its existing volume.
 
-**Unexplained, not blocking**: `nodepool/eks-prod-default` reports
-`NODES 0` — the Karpenter-launched node noted below has since gone, and
-the newer node (`ip-10-1-11-0`) appears not to be Karpenter's. The static
-node group is carrying everything. To prove Karpenter still provisions
-with the new access entry in place, scale a test deployment past current
-capacity and watch for a NodeClaim.
+**Node fleet (as of 2026-11-28)**: the static system node group
+(`t4g.xlarge`, on-demand) plus Karpenter's `eks-prod-default` NodePool,
+which now launches **spot** first (on-demand fallback). At last check:
+one spot `t9g.small` and one on-demand `t4g.medium` holding Redpanda. The
+earlier "NodePool shows `NODES 0`" note was a `kubectl get` display quirk,
+not a real gap — `.status.resources.nodes` reported 1, and the node it
+looked like Karpenter didn't own (`ip-10-1-11-0`) was in fact NodeClaim
+`eks-prod-default-zsx7d`. Verify node counts from NodeClaims, not the
+NodePool printer column.
 
 **Stuck `pending-install` Redpanda release (resolved 2026-11-27)**: the
 first post-fix `resume` failed on `addons/redpanda` with `cannot re-use a
@@ -75,6 +81,78 @@ reconciler's "karpenter is not compatible with kubernetes version" error is
 apparently non-fatal and doesn't block core provisioning. Karpenter chart
 version is currently pinned at `1.6.1` (bumped twice today, from `1.0.8`).
 Don't re-litigate "Karpenter can't work here" without re-checking first.
+
+## Karpenter: observability, spot, and over-provisioning (2026-11-28)
+
+**Observability (#15).** Prometheus was not scraping Karpenter at all.
+`addons/kube_prometheus_stack` now ships, via the chart's `extraManifests`,
+a `karpenter` ServiceMonitor (needs label `release=kube-prometheus-stack`
+to match Prometheus' selector) and a Grafana dashboard ConfigMap built
+from `dashboards/karpenter.json` → `/d/karpenter-overview/karpenter`.
+Grafana has no ingress: `kubectl port-forward -n observability
+svc/kube-prometheus-stack-grafana 3000:80`, admin creds in Secret
+`grafana-admin-credentials`. Two escaping traps if you edit the dashboard:
+- `extraManifests` is rendered through Helm `tpl`, so the JSON must never
+  contain `{{`. Name series with `${__field.labels.X}` display names (and
+  `label_replace(..., "series", ...)` for unlabelled series), not
+  `{{label}}` legendFormat.
+- Terragrunt passes inputs to Terraform as HCL expressions, so Grafana's
+  `${var}` gets parsed as interpolation. `terragrunt.hcl` escapes `${` →
+  `$${` on load (`replace(file(...), "$${", "$$$${")`; HCL only unescapes
+  a `$${` sequence). Verify with `terraform show -json` on the plan, not
+  the human-readable plan (which re-escapes `${` itself).
+
+**Spot never worked until 2026-11-28 (#17).** The dashboard immediately
+showed a launch error every ~5 minutes (888 total). Every spot `CreateFleet`
+failed with `AuthFailure.ServiceLinkedRoleCreationNotPermitted`: the account
+had no `AWSServiceRoleForEC2Spot`, and Karpenter's controller role can't
+create it lazily. The NodePool silently fell back to on-demand, and
+consolidation retried a spot replacement on every 5-minute cycle. Fixed by
+creating the role from a new **account-scoped** unit,
+`us-east-1/account/service_linked_roles` (module
+`baseline/service_linked_roles/v1.0.0`). Account-wide resources go under
+`us-east-1/account/`, never inside a cluster module — this role exists once
+per account. Verified: a test pod got a spot `t9g.small` on the first try.
+Spot discount on Graviton in us-east-1 was only ~25-45% (Karpenter's own
+`karpenter_cloudprovider_instance_type_offering_price_estimate`), not the
+70-90% often quoted; Savings Plans were deliberately deferred until the
+baseline stabilises (~1 month of real workload).
+
+**Over-provisioning (#18).** Every scale-up launched extra nodes (3 for 2
+pods, then 3 for 1 pod). Each extra NodeClaim was created ~1s after the
+previous node *registered*: new nodes carry Cilium's
+`node.cilium.io/agent-not-ready:NoSchedule` until its agent runs, and with
+no `startupTaints` Karpenter treated it as permanent and launched again.
+Fixed by declaring it in `manifests/karpenter/nodepool.yaml`'s
+`startupTaints` (applied via `kubectl`; effect must match what Cilium
+applies). Verified: one pod → exactly one NodeClaim.
+
+**Redpanda placement (#16).** Consolidation evicted the single broker twice
+in ~12h. `addons/redpanda` now sets `statefulset.nodeSelector:
+karpenter.sh/capacity-type=on-demand` (spot reclaims are involuntary and
+unblockable) and `statefulset.podTemplate.annotations:
+karpenter.sh/do-not-disrupt: "true"` (blocks consolidation/drift). The
+chart PDB (`maxUnavailable: 1`) can't help on one replica, and `0` would
+hang node-group drains. Recorded as an update in
+`shop_docs/docs/adr/0005-single-node-redpanda-mvp.md`. **Current state to
+expect**: Redpanda's node (`eks-prod-default-6qssp`, on-demand `t4g.medium`,
+`us-east-1a`) shows `Drifted=True` since the #18 NodePool change, with a
+recurring `DisruptionBlocked` event — that's the protection working, not a
+fault. It gets replaced the next time the broker restarts for another
+reason. Its EBS volume is pinned to `us-east-1a`, so the broker can only
+ever run in 1a.
+
+**Two bugs found along the way:**
+- `root.hcl`'s remote-module fallback never worked (#17):
+  `get_env("MODULE_SOURCE")` with no default *errors* when unset, so every
+  unit failed on a checkout without `$MODULE_SOURCE`. Now
+  `get_env("MODULE_SOURCE", "") != ""`. Fixing it exposed the real
+  module-tag gap — see Next steps.
+- `eks-lifecycle` discovers units via `terragrunt find`, and unlisted units
+  default to `tier: disposable` — so the new account unit would have been
+  **destroyed by a default `down`**. `lifecycle.yaml` now marks it
+  `foundation`/`retain` (eks-lifecycle `1867cdc`). Any future
+  account-scoped unit needs the same override.
 
 ## Resolved: redpanda-console's real root cause was never DNS — it was a security-group mismatch splitting the node fleet
 
@@ -320,6 +398,21 @@ these bugs were actually found and fixed one at a time:
   `resume.go` fix/tests, and the ADR update recording the Redpanda
   data-durability gap.
 
+2026-11-28 follow-up work, same pattern:
+- `hegarty/eks-prod`: #14 (SESSION.md resume notes), #15 (Karpenter
+  ServiceMonitor + dashboard), #16 (Redpanda on-demand + do-not-disrupt),
+  #17 (spot service-linked role unit + `root.hcl` fallback fix), #18
+  (NodePool Cilium `startupTaints`).
+- `hegarty/terraform`: #18 (`baseline/service_linked_roles`), tagged
+  `baseline/service_linked_roles/v1.0.0` via `make release`.
+- `hegarty/eks-lifecycle`: `1867cdc` (retain the account unit on `down`)
+  plus an `ADR.md` note recording the disposable-by-default trap.
+- `hegarty/shop_docs`: ADR-0005 update (Redpanda placement).
+
+`main` requires a passing `trufflehog` check, signed commits, and
+up-to-date branches in both GitHub repos: wait for the scan before
+merging, and `gh pr update-branch` the second of two sibling PRs.
+
 Every cross-repo pair (the three above that touch both `eks-prod` and
 `hegarty/terraform`) merged `hegarty/terraform`'s half first, matching
 consumption order — though `$MODULE_SOURCE` makes this moot for local
@@ -327,18 +420,27 @@ iteration, it matters for anyone doing a clean checkout later.
 
 ## Next steps
 
-1. ~~Re-run `eks-lifecycle resume`~~ — done 2026-11-27, completed end to
-   end (see "Full graph applied" above). Remaining follow-up: verify
-   Karpenter still provisions (NodePool currently shows 0 nodes), then
-   move on to the application layer (`ROADMAP.md` item 6 —
+1. ~~Re-run `eks-lifecycle resume`~~ — done 2026-11-27. ~~Verify
+   Karpenter provisions~~ — done 2026-11-28, on spot (see above). Next:
+   the application layer (`ROADMAP.md` item 6 —
    `shop_ingestor`/`shop_analytics`/`shop_notifier` have no charts yet).
 2. Decide whether to close the container-log/Kubernetes-Events observability
    gap now (see above) or defer it — it's real, but net-new scope, not a
-   blocker for anything currently in progress.
-3. None of the five Terraform modules `eks-prod` references
-   (`eks/karpenter`, `eks/pod_identity`, `rds-postgres`, `secrets-manager`,
-   `budgets`) are tagged in `hegarty/terraform` yet — harmless today since
-   `$MODULE_SOURCE` makes `?ref=` inert for local iteration, but worth
-   doing before anyone relies on a clean checkout without that env var set.
+   blocker for anything currently in progress. Felt directly on 2026-11-28:
+   logs from Karpenter's extra test nodes were gone once they consolidated.
+3. **Module tags — a clean checkout is broken today, and worse than the
+   earlier note said.** Checked 2026-11-28 against all 21 `module_path`/
+   `module_version` refs in this repo: **16 tags don't exist** (`budgets`,
+   `ecr`, `eks/access_entries/{nodes,users}`, `eks/addons/{aws,helm}`,
+   `eks/karpenter`, `eks/pod_identity`, `eks/storage_class`,
+   `networking/{internet_gateway,nat_gateway,routes,security_groups,vpc}`,
+   `rds-postgres`, `s3`, `secrets-manager`), and **2 exist but are stale**:
+   `eks/cluster/v1.0.0` and `eks/node_group/v1.0.0` (both 2026-09-20)
+   predate this session's fixes (`cluster_security_group_tags`,
+   `create_before_destroy`) — a checkout without `$MODULE_SOURCE` would
+   silently rebuild without them. Only `baseline/service_linked_roles` and
+   `iam` are good. Fix: `make release` each missing module at `v1.0.0`;
+   cut `v1.1.0` for the two stale ones and bump their `module_version` here.
+   Until then, always set `$MODULE_SOURCE`.
 4. Once things are stable, decide whether to actually push `eks-lifecycle`
    to GitHub — it's been real-world validated now, not just locally built.
