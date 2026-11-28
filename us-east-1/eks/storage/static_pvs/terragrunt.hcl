@@ -1,6 +1,6 @@
 locals {
   module_path    = "eks/static_persistent_volumes"
-  module_version = "v1.0.0"
+  module_version = "v1.1.0"
 
   # PV name (= key in persistent/ebs_volumes) -> the PVC each workload
   # creates. These names are fixed by the charts (StatefulSet
@@ -50,9 +50,15 @@ inputs = {
       size_gb            = dependency.ebs_volumes.outputs.sizes_gb[pv]
       claim_namespace    = claim.namespace
       claim_name         = claim.name
-      storage_class_name = "gp3"
     }
   }
+
+  # The module creates this kubernetes.io/no-provisioner class and puts the
+  # PVs in it. Every workload above must request it too (redpanda, loki,
+  # tempo, kube_prometheus_stack set storageClass(Name) = "ebs-static").
+  # Never point them back at gp3: a provisioning class lets the scheduler
+  # pick a zone the volume isn't in (see the module's main.tf).
+  storage_class_name = "ebs-static"
 
   labels = {
     "eks-prod/persistent" = "true"
