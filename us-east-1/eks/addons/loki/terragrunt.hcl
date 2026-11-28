@@ -60,6 +60,16 @@ inputs = {
       limits_config = {
         retention_period = "72h"
       }
+      # retention_period above does nothing on its own: Loki only deletes
+      # old chunks when the compactor has retention enabled. Before this,
+      # nothing was ever deleted - harmless while Loki was empty, a full
+      # 10Gi volume once otel_agent ships every container's logs.
+      compactor = {
+        retention_enabled    = true
+        delete_request_store = "filesystem"
+        working_directory    = "/var/loki/compactor"
+        compaction_interval  = "10m"
+      }
     }
 
     singleBinary = {
