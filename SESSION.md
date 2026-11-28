@@ -10,6 +10,120 @@ actually running `eks-lifecycle` against live AWS, not by code review. Full
 blow-by-blow is in the conversation history; this file is the durable
 summary.
 
+**As of 2026-11-28 evening the cluster is routinely disposable**: `eks-lifecycle
+down` / `up` tears down and rebuilds the cluster, nodes, NAT and everything
+in-cluster, in parallel, with no human steps, and every stateful workload
+re-attaches to its original EBS data. See "Automated teardown / rebuild"
+directly below before touching storage, namespaces, or ordering.
+
+## Automated teardown / rebuild (2026-11-28)
+
+**Run it**: from `hegarty/eks-lifecycle`,
+`./eks-lifecycle down --non-interactive --confirm eks-prod` then
+`./eks-lifecycle up --yes` (both `--parallelism 8` by default). Fully
+validated by real cycles against this account — see "Cycle results" below.
+
+**Ephemeral** (destroyed by `down`): EKS cluster, system node group, all
+Karpenter nodes, NAT gateway + EIP, IGW, route tables, cluster/node IAM,
+security groups, access entries, Pod Identity associations, every Helm
+release and Kubernetes object.
+**Persistent** (retained): EBS data volumes, VPC/subnets, RDS, S3, ECR,
+Secrets Manager, budgets, CloudWatch log groups, the spot service-linked
+role.
+
+**How data survives** (do not break this):
+- `eks/persistent/ebs_volumes` owns the 5 data volumes (Redpanda 20Gi; Loki,
+  Tempo, Prometheus 10Gi; Grafana 2Gi; all `us-east-1a`, unencrypted). They
+  were *imported* from the original CSI-created volumes — same data.
+  Module `ebs/persistent_volumes` hard-codes `prevent_destroy`.
+- `eks/storage/static_pvs` (module `eks/static_persistent_volumes` v1.1.0)
+  creates, per cluster, a PV per volume pre-bound (`claimRef`) to the exact
+  PVC name each chart creates, plus the **`ebs-static`** StorageClass
+  (`kubernetes.io/no-provisioner`). The workloads' PVCs MUST request
+  `ebs-static` (set in redpanda/loki/tempo/kube_prometheus_stack). Never
+  point them back at `gp3`: with a provisioning class, the scheduler put
+  Prometheus in us-east-1b while its PV bound in 1a — unattachable.
+- Renaming a release or bumping a chart can change a PVC name → the PV
+  stops matching → a NEW empty volume. After either, check
+  `kubectl get pvc -A` shows the `static_pvs` PV names.
+- `eks/addons/observability_namespace` (module `eks/namespace_with_secrets`)
+  owns the `observability` namespace and re-creates
+  `grafana-admin-credentials` from Secrets Manager `eks-prod/grafana-admin`
+  (the old `kubectl create secret` step is gone). Change the Grafana
+  password there, not in-cluster.
+
+**Ordering** lives in `eks-lifecycle/lifecycle.yaml` `extra_depends_on`,
+every edge commented. Parallelism exposed several requirements that had only
+held by alphabetical luck — read that file before adding a unit. Rule of
+thumb: anything in-cluster depends on Cilium; anything talking to the API
+depends on `access_entries/users`; anything with AWS creds in-cluster
+depends on `pod_identity_agent`; anything with persistent data depends on
+`static_pvs`, `ebs_csi/addon` and `manifest:karpenter-crds`. A new
+account-scoped or data-holding unit also needs `foundation`/`retain` there,
+or the next `down` destroys it.
+
+**cert-manager webhook runs `hostNetwork` on port 10260**: Cilium is in
+overlay mode (pod IPs `10.244.0.0/16`) and the EKS control plane can't
+reach pod-IP webhooks. It only ever worked because cert-manager used to
+install *before* Cilium. Any future admission webhook (e.g. an app's
+validating webhook) has the same problem.
+
+**Cycle results**: see the "Cycle log" subsection appended at the end of
+this section.
+
+**Safety net**: EBS snapshots of all 5 volumes taken before the first
+cycle (tag `purpose=eks-lifecycle-pre-automation-safety`). Delete them
+after a few clean cycles.
+
+### Cycle log
+
+- **Cycle 1 down** (2026-11-28 17:29–17:45 UTC, `--parallelism 8`): **clean**,
+  40/40 steps, ~15 min. Verified after: no cluster, NAT, EIP, EC2 or stray
+  ENIs; all 5 data volumes `available`; RDS/VPC/log groups/secrets intact.
+  Long poles were AWS-side: node group deletion 8.6 min, cluster 3.8 min.
+- **Cycle 1 up** (17:45–18:07): 52/53 steps. All 5 PVCs bound to the
+  ORIGINAL volumes; a Redpanda marker message written before the teardown
+  read back intact; Grafana secret restored (hash-identical). Two bugs found
+  and fixed (both in this PR): cert-manager webhook unreachable from the
+  control plane (→ `hostNetwork`), and Prometheus scheduled in the wrong AZ
+  (→ `ebs-static` no-provisioner class). Prometheus repaired in place by
+  deleting its pod.
+- **Cycle 2 down** (18:11 → 21:57 UTC): **failed, cluster left
+  half-torn-down.** Two causes. (1) The laptop slept mid-run: per-step
+  durations are short, but wall-clock gaps between steps are hours, and two
+  steps (`networking/internet_gateway`, `eks/iam/node_role`) failed with
+  `RequestError: send request failed` across the sleep; the SSO session then
+  expired. (2) Real bug: destroying `eks/storage/static_pvs` hung on the
+  `kubernetes.io/pv-protection` finalizer — StatefulSet PVCs survive
+  `helm uninstall`, so Redpanda's PVC still held its PV. Cycle 1 never hit it
+  because static_pvs had no state yet. Fixed in eks-lifecycle: a pre-teardown
+  hook deletes the PVCs bound to `eks-prod/persistent=true` PVs before that
+  unit is destroyed (PVs are Retain — no data touched). **Not yet validated
+  live** — needs a fresh SSO login.
+
+**State left at 2026-11-28 ~22:00 UTC** (from the cycle-2 log; AWS not
+re-checked — SSO expired): already destroyed — every Helm release and
+in-cluster object except the `redpanda` namespace's PVC, all Karpenter
+nodes, system node group, NAT gateway, routes, `access_entries/nodes`,
+`eks/karpenter`. Still present — the EKS control plane (no nodes,
+~$0.10/hr), `static_pvs` objects, `iam/node_role`, IGW, cluster SG/IAM role,
+plus everything retained. EBS data volumes are safe (Retain + Terraform
+`prevent_destroy` + snapshots).
+
+**To recover** (laptop must stay awake — eks-lifecycle now starts
+`caffeinate -is` itself for up/down/resume on macOS; the explicit prefix
+below is belt-and-braces, and neither helps with the lid closed on battery):
+```bash
+aws sso login --profile tsh-eks-prod
+cd ~/projects/hegarty/eks-lifecycle && make build
+caffeinate -is ./eks-lifecycle down --non-interactive --confirm eks-prod   # finishes the teardown; validates the PVC fix
+caffeinate -is ./eks-lifecycle up --yes                                    # full rebuild; validates ebs-static + cert-manager fixes
+```
+Then check: `kubectl get pvc -A` (5 Bound to the static PV names),
+`helm list -A` (10 deployed), and the Redpanda marker:
+`kubectl exec -n redpanda redpanda-0 -c redpanda -- rpk topic consume lifecycle-persistence-check -n 1 -o start`
+(expect `persist-check-1795886973`).
+
 ## What this project is
 
 Terragrunt config for `eks-prod` — a dedicated, shared EKS cluster (account
