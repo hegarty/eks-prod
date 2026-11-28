@@ -25,6 +25,15 @@ spec:
         - key: karpenter.k8s.aws/instance-generation
           operator: Gt
           values: ["3"]
+      # Cilium taints every new node until its agent is running, then
+      # removes the taint itself. Declaring it here tells Karpenter the taint
+      # is temporary. Without this, each time a node registered, Karpenter
+      # saw a taint the pending pod didn't tolerate, decided the node could
+      # never fit it, and launched another (3 nodes for 1 pod, 2026-11-28).
+      # Effect must match what Cilium actually applies (observed: NoSchedule).
+      startupTaints:
+        - key: node.cilium.io/agent-not-ready
+          effect: NoSchedule
       expireAfter: 720h # recycle nodes monthly to pick up AMI/security patches
   limits:
     cpu: "16"
