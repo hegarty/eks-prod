@@ -428,19 +428,27 @@ iteration, it matters for anyone doing a clean checkout later.
    gap now (see above) or defer it — it's real, but net-new scope, not a
    blocker for anything currently in progress. Felt directly on 2026-11-28:
    logs from Karpenter's extra test nodes were gone once they consolidated.
-3. **Module tags — a clean checkout is broken today, and worse than the
-   earlier note said.** Checked 2026-11-28 against all 21 `module_path`/
-   `module_version` refs in this repo: **16 tags don't exist** (`budgets`,
-   `ecr`, `eks/access_entries/{nodes,users}`, `eks/addons/{aws,helm}`,
-   `eks/karpenter`, `eks/pod_identity`, `eks/storage_class`,
-   `networking/{internet_gateway,nat_gateway,routes,security_groups,vpc}`,
-   `rds-postgres`, `s3`, `secrets-manager`), and **2 exist but are stale**:
-   `eks/cluster/v1.0.0` and `eks/node_group/v1.0.0` (both 2026-09-20)
-   predate this session's fixes (`cluster_security_group_tags`,
-   `create_before_destroy`) — a checkout without `$MODULE_SOURCE` would
-   silently rebuild without them. Only `baseline/service_linked_roles` and
-   `iam` are good. Fix: `make release` each missing module at `v1.0.0`;
-   cut `v1.1.0` for the two stale ones and bump their `module_version` here.
-   Until then, always set `$MODULE_SOURCE`.
+3. ~~Module tags~~ — **fixed 2026-11-28; a clean checkout now works.**
+   Was: 17 referenced tags missing, and `eks/cluster`/`eks/node_group`
+   `v1.0.0` stale (predating `cluster_security_group_tags` /
+   `create_before_destroy`). Done: `terraform fmt` on 3 modules that
+   blocked `make release` (terraform#19), tagged the 17 at `v1.0.0`, cut
+   `eks/cluster/v1.1.0` + `eks/node_group/v1.1.0` and bumped
+   `us-east-1/eks/{cluster,system_node_group}` to them. Proof: planned all
+   40 units with `$MODULE_SOURCE` **unset** (every module fetched from
+   GitHub by tag) — every result identical to planning against the local
+   source. **Keep it that way**: tag a module (`make release`) before the
+   eks-prod change consuming it merges. When verifying, don't run plans in
+   parallel — concurrent runs race on shared dependencies' caches
+   ("plugins not installed" / truncated state); serial runs are clean.
+
+   Three pre-existing plan diffs surfaced, identical with local or tagged
+   source (so not tag-related), each worth a small module fix later:
+   - `system_node_group`: perpetual `launch_template.version "1" ->
+     "$Latest"` (config says `$Latest`, AWS stores the resolved number) —
+     pin `latest_version` from the launch template resource instead.
+   - `workloads/commerce-intel/ecr/*`: output-only `tags = null -> {}`.
+   - `eks/cluster`: output-only `cluster_auth` (a fresh token every plan,
+     expected).
 4. Once things are stable, decide whether to actually push `eks-lifecycle`
    to GitHub — it's been real-world validated now, not just locally built.
