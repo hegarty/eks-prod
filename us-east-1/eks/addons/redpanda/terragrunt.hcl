@@ -92,7 +92,7 @@ inputs = {
     storage = {
       persistentVolume = {
         enabled      = true
-        storageClass = "gp3"
+        storageClass = "ebs-static" # persistent EBS via eks/storage/static_pvs (no-provisioner class)
         size         = "20Gi"
       }
     }
