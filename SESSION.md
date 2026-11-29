@@ -98,31 +98,43 @@ after a few clean cycles.
   `helm uninstall`, so Redpanda's PVC still held its PV. Cycle 1 never hit it
   because static_pvs had no state yet. Fixed in eks-lifecycle: a pre-teardown
   hook deletes the PVCs bound to `eks-prod/persistent=true` PVs before that
-  unit is destroyed (PVs are Retain — no data touched). **Not yet validated
-  live** — needs a fresh SSO login.
+  unit is destroyed (PVs are Retain — no data touched).
+- **Recovery down** (2026-11-29 02:11–02:18 UTC, after a fresh SSO login):
+  finishing cycle 2's half-done teardown surfaced three re-run problems, all
+  fixed in eks-lifecycle `e10572d`: concurrent SSO credential refreshes
+  failing (`GetRoleCredentials ... StatusCode: 0` → retried as transient;
+  and run with exported role credentials, see below); destroy-planning a
+  unit whose dependencies were already destroyed (Terragrunt can't parse it
+  → `down` now reads the unit's S3 state and skips it if empty); and
+  `kubectl delete` failing on already-removed Karpenter CRDs (→ treated as
+  already deleted). The PVC-release hook worked live (Redpanda's PVC
+  released, `static_pvs` destroyed in 13s). Final run: **40/40, 0 failures**;
+  no cluster, NAT, EIP or EC2 left; 5 data volumes `available`.
+- **Recovery up** (02:18–02:40 UTC): **53/53, 0 failures, 0 retries, 22 min.**
+  cert-manager installed in 1m3s (hostNetwork fix validated). All 5 PVCs
+  Bound via `ebs-static` to the original 5 volume IDs, every stateful pod in
+  us-east-1a (no-provisioner fix validated). Verified data across BOTH
+  teardowns: Redpanda marker `persist-check-1795886973` read back; Grafana
+  login with the Secrets-Manager-restored credentials (HTTP 200) against its
+  persisted DB, Karpenter dashboard present; Prometheus still answers queries
+  for 2026-11-28 09:00 and 17:00 UTC. Container logs (per-node streams) and
+  Kubernetes Events (5/5 for a test pod) reaching CloudWatch.
 
-**State left at 2026-11-28 ~22:00 UTC** (from the cycle-2 log; AWS not
-re-checked — SSO expired): already destroyed — every Helm release and
-in-cluster object except the `redpanda` namespace's PVC, all Karpenter
-nodes, system node group, NAT gateway, routes, `access_entries/nodes`,
-`eks/karpenter`. Still present — the EKS control plane (no nodes,
-~$0.10/hr), `static_pvs` objects, `iam/node_role`, IGW, cluster SG/IAM role,
-plus everything retained. EBS data volumes are safe (Retain + Terraform
-`prevent_destroy` + snapshots).
-
-**To recover** (laptop must stay awake — eks-lifecycle now starts
-`caffeinate -is` itself for up/down/resume on macOS; the explicit prefix
-below is belt-and-braces, and neither helps with the lid closed on battery):
+**Laptop runs — use exported credentials**: with an SSO profile, every
+concurrent Terraform process refreshes SSO credentials itself, and some
+fail under concurrency. Export once instead:
 ```bash
-aws sso login --profile tsh-eks-prod
-cd ~/projects/hegarty/eks-lifecycle && make build
-caffeinate -is ./eks-lifecycle down --non-interactive --confirm eks-prod   # finishes the teardown; validates the PVC fix
-caffeinate -is ./eks-lifecycle up --yes                                    # full rebuild; validates ebs-static + cert-manager fixes
+eval "$(aws configure export-credentials --profile tsh-eks-prod --format env)"
+unset AWS_PROFILE; export AWS_REGION=us-east-1
+cd ~/projects/hegarty/eks-lifecycle
+./eks-lifecycle down --non-interactive --confirm eks-prod
+./eks-lifecycle up --yes
+aws eks update-kubeconfig --name eks-prod --profile tsh-eks-prod   # see note
 ```
-Then check: `kubectl get pvc -A` (5 Bound to the static PV names),
-`helm list -A` (10 deployed), and the Redpanda marker:
-`kubectl exec -n redpanda redpanda-0 -c redpanda -- rpk topic consume lifecycle-persistence-check -n 1 -o start`
-(expect `persist-check-1795886973`).
+Note: `up` rewrites the kubeconfig entry with whatever credentials it ran
+with; after a run without `AWS_PROFILE`, re-run `update-kubeconfig` with
+`--profile` so plain-shell `kubectl` keeps working. Both commands are safe
+to re-run after any interruption.
 
 ## What this project is
 
