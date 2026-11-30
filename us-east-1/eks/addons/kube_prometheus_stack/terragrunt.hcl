@@ -39,9 +39,13 @@ inputs = {
     prometheus = {
       prometheusSpec = {
         retention = "3d"
+        # Startup replays the WAL from the persistent volume (it now survives
+        # every teardown - eks/storage/static_pvs), which spikes memory well
+        # above steady state: at 1Gi it was OOMKilled on the first
+        # pipeline-driven rebuild (2026-11-30, caught by VerifyUp).
         resources = {
-          requests = { cpu = "100m", memory = "512Mi" }
-          limits   = { memory = "1Gi" }
+          requests = { cpu = "100m", memory = "1Gi" }
+          limits   = { memory = "2Gi" }
         }
         storageSpec = {
           volumeClaimTemplate = {
