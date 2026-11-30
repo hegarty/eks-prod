@@ -18,10 +18,30 @@ directly below before touching storage, namespaces, or ordering.
 
 ## Automated teardown / rebuild (2026-11-28)
 
-**Run it**: from `hegarty/eks-lifecycle`,
-`./eks-lifecycle down --non-interactive --confirm eks-prod` then
-`./eks-lifecycle up --yes` (both `--parallelism 8` by default). Fully
-validated by real cycles against this account — see "Cycle results" below.
+**Run it — normally via CodePipeline (2026-11-30)**:
+`aws codepipeline start-pipeline-execution --name eks-lifecycle-down` /
+`--name eks-lifecycle-up`. The pipelines (defined in the public
+`hegarty/eks-lifecycle` repo's `infra/`, modules `eks_lifecycle/*` in
+`hegarty/terraform`) clone THIS repo's `main` over HTTPS and run
+`eks-lifecycle` in CodeBuild, then a read-only Verify stage. Schedules exist
+but are **disabled**; failures alert to SNS `eks-lifecycle-pipeline-alerts`
+(no subscriber yet). Implications for this repo:
+- Whatever is on `main` is what the pipelines apply with near-admin rights
+  — keep using PRs; the rulesets are the control.
+- The CodeBuild roles get cluster access from `access_entries/automation`
+  (admin) and `access_entries/automation_readonly` (view), recreated every
+  `up` and ordered like `access_entries/users`.
+- The platform role is denied, regardless of admin rights: deleting volumes
+  tagged `persistent=true`, RDS, buckets, tables, secrets or KMS keys,
+  identity-plane changes, and other regions. A new unit that needs any of
+  those in `down` won't work from the pipeline; make it retained instead.
+- Full pipeline run log and the five bugs it found: `hegarty/eks-lifecycle`
+  `SESSION.md`, "Pipeline validation".
+
+From a laptop it's still `./eks-lifecycle down --non-interactive --confirm
+eks-prod` / `./eks-lifecycle up --yes` in `hegarty/eks-lifecycle` (export
+role credentials first, see below). Both paths share one DynamoDB lock, so
+they can't overlap.
 
 **Ephemeral** (destroyed by `down`): EKS cluster, system node group, all
 Karpenter nodes, NAT gateway + EIP, IGW, route tables, cluster/node IAM,
