@@ -143,6 +143,27 @@ inputs = {
         }
       },
       {
+        # Flux Operator (addons/flux_operator): flux_resource_info for every
+        # Flux object - the basis for a "Kustomization not Ready" alert.
+        apiVersion = "monitoring.coreos.com/v1"
+        kind       = "ServiceMonitor"
+        metadata = {
+          name      = "flux-operator"
+          namespace = "observability"
+          labels    = { release = "kube-prometheus-stack" }
+        }
+        spec = {
+          namespaceSelector = { matchNames = ["flux-system"] }
+          selector = {
+            matchLabels = {
+              "app.kubernetes.io/name"     = "flux-operator"
+              "app.kubernetes.io/instance" = "flux-operator"
+            }
+          }
+          endpoints = [{ port = "http", interval = "60s" }]
+        }
+      },
+      {
         apiVersion = "v1"
         kind       = "ConfigMap"
         metadata = {
