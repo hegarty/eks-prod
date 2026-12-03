@@ -4,7 +4,7 @@ locals {
 
   # The build to run: a key written by `make publish` in hegarty/shop_backup.
   # Changing it deploys that commit.
-  artifact_key = "shop_backup/REPLACE_WITH_COMMIT/backup.zip"
+  artifact_key = "shop_backup/9639c6669a99/backup.zip"
 }
 
 dependency "backups" {
