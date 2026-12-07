@@ -19,6 +19,9 @@ terraform {
 # shop_backup does). The app must hold exactly read_products, read_inventory
 # and read_locations: the sync refuses to run if it was granted any write_
 # scope (shop_product_portfolio ADR-0004).
+#
+# The secret was created by hand on 2026-12-06; adopt it once with:
+#   terragrunt import aws_secretsmanager_secret.this commerce-intel/shopify/devmoto-portfolio
 inputs = {
   name        = "commerce-intel/shopify/devmoto-portfolio"
   description = "shop_product_portfolio: DevMoto-ProductPortfolio app client ID + secret (read-only scopes) for tenant devmoto. Populated out-of-band."
