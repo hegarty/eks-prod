@@ -614,6 +614,20 @@ Merged to `main`, **not yet applied** (next `eks-lifecycle up`):
 - Live check 2026-12-06: cluster ACTIVE; RDS `commerce-intel` available (PG 16.13);
   `commerce-intel/shop-{ingestor,analytics,notifier}` ECR repos exist and are empty.
 
+### 2026-12-07
+- The pipeline `up` started 15:35 failed at `account/github_oidc`: the platform role's
+  `NoIdentityPlaneChanges` guardrail denies `iam:CreateOpenIDConnectProvider` (by
+  design). That unit is now documented as **human-applied once** (`terragrunt apply`
+  with SSO admin creds); after that the pipeline plans it as "No changes". The run
+  aborted early (VPC/budgets-level foundation steps only; no cluster created).
+- The 12-06 21:20 pipeline `down` tried to delete both Product Portfolio secrets: it ran
+  a runner image built before the retain entries merged. The guardrail blocked the
+  deletes; both secrets are intact. After any `eks-lifecycle` `lifecycle.yaml` change,
+  rebuild the runner image before the next pipeline run.
+- Added `workloads/commerce-intel/github_push/shop_product_portfolio` (module
+  `github_oidc/role` v1.0.0): trust = `repo:hegarty/shop_product_portfolio:ref:refs/heads/main`
+  only; may push to its own ECR repository only. Plans once the provider and ECR repo exist.
+
 ## Next steps
 
 1. ~~Re-run `eks-lifecycle resume`~~ — done 2026-11-27. ~~Verify
