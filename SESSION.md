@@ -594,6 +594,26 @@ Every cross-repo pair (the three above that touch both `eks-prod` and
 consumption order — though `$MODULE_SOURCE` makes this moot for local
 iteration, it matters for anyone doing a clean checkout later.
 
+## Update 2026-12-06 — Product Portfolio units and GitHub OIDC
+
+Merged to `main`, **not yet applied** (next `eks-lifecycle up`):
+- `us-east-1/account/github_oidc` (#32): the account's GitHub Actions OIDC provider,
+  module `github_oidc/provider` v1.0.0 (`prevent_destroy`). Account-wide, next to
+  `service_linked_roles`. Plan: 1 to add. No provider existed before. Per-app push roles
+  (module `github_oidc/role`, exact subjects only) will go in
+  `workloads/commerce-intel/github_push/<app>`.
+- `workloads/commerce-intel/` (#30): `ecr/shop-product-portfolio`,
+  `secrets/shopify_devmoto_portfolio`, `secrets/product_portfolio_operators`,
+  `pod_identity/product_portfolio` (GetSecretValue on the DB + those two secrets only).
+- **Both portfolio secrets were created by hand (with values) on 2026-12-06 and imported**
+  into their units' state the same day (#31 records the command). Plan afterwards: in-place
+  description update only — values untouched. If a unit's secret already exists and
+  isn't in state, `up` fails with "already exists"; import, don't delete.
+- All of the above except the Pod Identity role are retained across `down`
+  (eks-lifecycle #12, #14).
+- Live check 2026-12-06: cluster ACTIVE; RDS `commerce-intel` available (PG 16.13);
+  `commerce-intel/shop-{ingestor,analytics,notifier}` ECR repos exist and are empty.
+
 ## Next steps
 
 1. ~~Re-run `eks-lifecycle resume`~~ — done 2026-11-27. ~~Verify
