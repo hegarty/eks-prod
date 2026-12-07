@@ -614,6 +614,23 @@ Merged to `main`, **not yet applied** (next `eks-lifecycle up`):
 - Live check 2026-12-06: cluster ACTIVE; RDS `commerce-intel` available (PG 16.13);
   `commerce-intel/shop-{ingestor,analytics,notifier}` ECR repos exist and are empty.
 
+## Update 2026-12-07 — stale runner image incident, BuildRunner stage
+
+- 2026-12-06 `eks-lifecycle-down` failed: its runner image (built 2026-12-03) carried an old
+  `lifecycle.yaml` without the retain entries for `secrets/shopify_devmoto_portfolio` and
+  `secrets/product_portfolio_operators`, so `down` tried to destroy them. The platform role's
+  DeleteSecret deny refused both; CloudTrail shows nothing else, and both secrets are intact.
+  `account/github_oidc` and `ecr/shop-product-portfolio` were never applied, so they were
+  untouched. (Their first `up` creates them.)
+- Recovery: rebuilt the image from `main`, re-ran `eks-lifecycle-down`: all stages passed.
+- Fix (`hegarty/terraform` #27, module `eks_lifecycle/pipelines` v1.1.0; `eks-lifecycle` #16):
+  both pipelines now start with **BuildRunner**, which rebuilds the image from
+  `eks-lifecycle` `main`, so there's no manual rebuild step after merging. Guardrails now also
+  deny deleting identity providers and deleting objects in the three retained data buckets
+  (verified with `iam simulate-principal-policy`).
+- **Adding a retained bucket:** add it to `protected_bucket_names` in
+  `eks-lifecycle/infra/live/us-east-1/pipelines` as well as `lifecycle.yaml`.
+
 ## Next steps
 
 1. ~~Re-run `eks-lifecycle resume`~~ — done 2026-11-27. ~~Verify
