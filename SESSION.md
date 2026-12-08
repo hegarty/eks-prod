@@ -641,6 +641,12 @@ Merged to `main`, **not yet applied** (next `eks-lifecycle up`):
   `eks/rbac/flux_view` (module `eks/rbac/cluster_read_only` v1.0.0) binds that group to
   get/list/watch on Flux's kinds only. Needs terraform tags `eks/rbac/cluster_read_only/v1.0.0`
   and `eks/access_entries/users/v1.1.0` (terraform#28) before this merges.
+- 2026-12-08: the first `shop_product_portfolio` release run was refused
+  (`Not authorized to perform sts:AssumeRoleWithWebIdentity`). The repo uses GitHub's
+  **immutable subject** (`use_immutable_subject: true`), so the token's sub is
+  `repo:hegarty@1572067/shop_product_portfolio@1485946124:ref:refs/heads/main`. The push
+  role now trusts that (module `github_oidc/role` v1.1.0). For any new push role, read the
+  repo's format first: `gh api repos/OWNER/REPO/actions/oidc/customization/sub`.
 
 ## Next steps
 

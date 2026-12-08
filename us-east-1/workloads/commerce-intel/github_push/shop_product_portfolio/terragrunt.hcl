@@ -1,6 +1,6 @@
 locals {
   module_path    = "github_oidc/role"
-  module_version = "v1.0.0"
+  module_version = "v1.1.0"
 }
 
 dependency "github_oidc" {
@@ -29,8 +29,13 @@ inputs = {
   role_name    = "github-shop-product-portfolio-ecr-push"
   description  = "GitHub Actions (hegarty/shop_product_portfolio, main) pushes images to ECR commerce-intel/shop-product-portfolio"
   provider_arn = dependency.github_oidc.outputs.arn
-  subjects     = ["repo:hegarty/shop_product_portfolio:ref:refs/heads/main"]
-  policy_name  = "ecr-push-shop-product-portfolio"
+  # GitHub's immutable subject format (the repo reports
+  # use_immutable_subject: true): owner and repo pinned by numeric ID
+  # (hegarty = 1572067, shop_product_portfolio = 1485946124), so a renamed or
+  # re-created repo can't match. The name-only form was never sent, and
+  # the first release run was refused (2026-12-08).
+  subjects    = ["repo:hegarty@1572067/shop_product_portfolio@1485946124:ref:refs/heads/main"]
+  policy_name = "ecr-push-shop-product-portfolio"
 
   policy = jsonencode({
     Version = "2012-10-17"
