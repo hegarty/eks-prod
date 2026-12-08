@@ -627,6 +627,20 @@ Merged to `main`, **not yet applied** (next `eks-lifecycle up`):
 - Added `workloads/commerce-intel/github_push/shop_product_portfolio` (module
   `github_oidc/role` v1.0.0): trust = `repo:hegarty/shop_product_portfolio:ref:refs/heads/main`
   only; may push to its own ECR repository only. Plans once the provider and ECR repo exist.
+- Provider applied by hand (SSO admin); the 22:55 `up` planned it as "No changes" and
+  created the push role (#35 merged 3 s before PlatformUp fetched `main`).
+- That run's VerifyUp failed once: an otel-agent DaemonSet pod was bound to a node
+  Karpenter then removed; a retry 20 minutes later passed. eks-lifecycle now waits for
+  readiness with a deadline instead of checking once.
+- **The read-only role can't read Flux objects.** Probed as the real
+  `eks-lifecycle-readonly` identity (a one-off build of `eks-lifecycle-verify-up`):
+  Deployments `list=yes`, Kustomizations/GitRepositories/FluxInstances `list=no`.
+  `AmazonEKSViewPolicy` covers built-in kinds only. (`kubectl auth can-i --as` doesn't
+  test this: access policies apply to the real IAM identity, not an impersonated name.)
+  Fix: the access entry puts the role in group `eks-lifecycle:flux-view`, and
+  `eks/rbac/flux_view` (module `eks/rbac/cluster_read_only` v1.0.0) binds that group to
+  get/list/watch on Flux's kinds only. Needs terraform tags `eks/rbac/cluster_read_only/v1.0.0`
+  and `eks/access_entries/users/v1.1.0` (terraform#28) before this merges.
 
 ## Next steps
 
