@@ -1,6 +1,6 @@
 locals {
   module_path    = "eks/access_entries/users"
-  module_version = "v1.0.0"
+  module_version = "v1.1.0"
 }
 
 dependency "cluster" {
@@ -27,4 +27,9 @@ inputs = {
   principal_arn     = "arn:aws:iam::868150784168:role/eks-lifecycle-readonly"
   policy_arn        = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSViewPolicy"
   access_scope_type = "cluster"
+
+  # AmazonEKSViewPolicy doesn't cover custom resources. This group is bound
+  # to read-only access on Flux's kinds by ../../rbac/flux_view, so the
+  # pipeline's apps stage can wait for Flux to converge.
+  kubernetes_groups = ["eks-lifecycle:flux-view"]
 }
