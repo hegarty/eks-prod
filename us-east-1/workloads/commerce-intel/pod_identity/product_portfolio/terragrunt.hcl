@@ -19,6 +19,13 @@ dependency "operators_secret" {
   config_path = "../../secrets/product_portfolio_operators"
 }
 
+# OIDC sign-in through production Keycloak (shop_docs ADR-0019; app ADR 0008):
+# the devmoto-app client secret. The session key comes from the operators
+# secret's existing session_key field.
+dependency "oidc_client_secret" {
+  config_path = "../../../identity/secrets/prod/client_devmoto_app"
+}
+
 include "root" {
   path   = find_in_parent_folders("root.hcl")
   expose = true
@@ -29,7 +36,7 @@ terraform {
 }
 
 # One role for the web pod and the sync CronJob (same ServiceAccount). It can
-# read exactly three secrets and nothing else: no S3, no SQS, no other
+# read exactly four secrets and nothing else: no S3, no SQS, no other
 # tenant's secrets. The Shopify app behind shopify_secret is read-only.
 inputs = {
   cluster_name         = dependency.cluster.outputs.cluster_name
@@ -37,7 +44,7 @@ inputs = {
   service_account_name = "shop-product-portfolio"
   role_name            = "eks-prod-shop-product-portfolio"
   policy_name          = "eks-prod-shop-product-portfolio-policy"
-  policy_description   = "DB + read-only Shopify app + operator secrets for shop_product_portfolio"
+  policy_description   = "DB + read-only Shopify app + operator/session + OIDC client secrets for shop_product_portfolio"
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -50,6 +57,7 @@ inputs = {
           dependency.rds.outputs.secret_arn,
           dependency.shopify_secret.outputs.secret_arn,
           dependency.operators_secret.outputs.secret_arn,
+          dependency.oidc_client_secret.outputs.secret_arn,
         ]
       },
     ]

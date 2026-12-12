@@ -648,6 +648,34 @@ Merged to `main`, **not yet applied** (next `eks-lifecycle up`):
   role now trusts that (module `github_oidc/role` v1.1.0). For any new push role, read the
   repo's format first: `gh api repos/OWNER/REPO/actions/oidc/customization/sub`.
 
+## Update 2026-12-12 — DevMoto identity (Keycloak), shop_docs ADR-0019
+
+New: `us-east-1/workloads/identity/*`, `eks/addons/aws_load_balancer_controller/{role,addon}`
+(TargetGroupBinding only), `eks/ingress/alb_to_nodes`, `scripts/keycloak/*`, and a
+`commerce-intel/pod_identity/product_portfolio` change (reads the prod `devmoto-app`
+client secret). Retain rules: eks-lifecycle #19 (merged first; unlisted units are
+disposable).
+
+- **Applied by hand on 2026-12-12** (SSO admin, `MODULE_SOURCE` from the then-unmerged
+  modules; re-planned against the v1.0.0 tags afterwards: "No changes" for all three):
+  - `identity/certificate`: ACM cert for auth./app./auth.staging./app.staging.devmoto.us, ISSUED.
+  - `identity/edge`: ALB `devmoto-edge` (`devmoto-edge-865830531.us-east-1.elb.amazonaws.com`),
+    target groups `kc-prod`, `app-prod`, `kc-staging`, `app-staging`, WAF `devmoto-edge-paths`.
+  - `identity/ses`: identity `auth.devmoto.us` and the sender users
+    `ses-smtp-keycloak-{prod,staging}`. The pipeline's `NoIdentityPlaneChanges` guardrail
+    denies `iam:CreateUser` / `PutUserPolicy`, so those users had to be created by hand.
+    Changing them later also needs SSO admin.
+- **DNS is in the management account's `devmoto.us` zone, added by hand** (no delegation;
+  the owner's choice): 4 ACM validation CNAMEs (keep them; renewal uses them),
+  4 hostname CNAMEs to the ALB, and SES DKIM / MAIL FROM records (unit outputs
+  `validation_records` / `dns_records`).
+- Two module bugs found by the apply: SG descriptions can't contain `>`, and ALB path
+  patterns can't contain `%` or `;`. Encoded traversal (`/realms/devmoto/%2e%2e/master`)
+  is now refused by WAF on the Keycloak hosts. Live probes all 404 with "Not Found".
+- Not applied yet (next `up`): secrets shells, ECR, Pod Identity roles, GitHub roles
+  (`shop_keycloak` repo ID 1494256301, immutable subject), the load balancer controller,
+  `alb_to_nodes`. SES is still in the sandbox.
+
 ## Next steps
 
 1. ~~Re-run `eks-lifecycle resume`~~ — done 2026-11-27. ~~Verify
