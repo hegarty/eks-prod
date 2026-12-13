@@ -22,10 +22,12 @@ terraform {
 
 # The public edge for DevMoto identity and the DevMoto app (shop_docs
 # ADR-0019): one internet-facing ALB using the ../certificate certificate.
-# PERSISTENT - retained by `eks-lifecycle down` - so the issuer URL, the
-# WebAuthn RP ID hostnames and the app callback never change when the
-# runtime is rebuilt or moved to ECS Fargate. In-cluster workloads attach by
-# target group NAME (TargetGroupBinding in eks-prod-gitops).
+# EPHEMERAL: `eks-lifecycle up` creates it (and ../dns points the hostnames
+# at it); `down` destroys it, so nothing is paid for while the cluster is
+# down. The hostnames - issuer URL, WebAuthn RP ID, app callback - never
+# change; only the ALB behind them does. The certificate (../certificate)
+# stays retained. In-cluster workloads attach by target group NAME
+# (TargetGroupBinding in eks-prod-gitops), so a new ALB needs no GitOps change.
 #
 # Keycloak hosts forward ONLY the DevMoto realm and static resources. Admin
 # console/API (/admin), the master realm, /metrics, /health and the
@@ -34,10 +36,9 @@ terraform {
 # and normalises paths, so /realms/devmoto/%2e%2e/master would otherwise
 # reach the master realm through the allow-listed prefix).
 #
-# DNS is added BY HAND in the devmoto.us zone (management account): apply
-# fails at the certificate wait until ../certificate's validation CNAMEs are
-# in place. Afterwards the dns_records output gives the four hostname records
-# (CNAME to the ALB DNS name). See operations.md section 1.
+# DNS: ../dns writes the four hostname records (alias A) in the
+# management account's devmoto.us zone through a role limited to exactly
+# those names. ../certificate's validation CNAMEs stay hand-added there.
 inputs = {
   name              = "devmoto-edge"
   vpc_id            = dependency.vpc.outputs.vpc_id
@@ -75,7 +76,8 @@ inputs = {
   }
 
   deny_body           = "Not Found"
-  deletion_protection = true
+  # Off: eks-lifecycle down deletes the ALB with the cluster.
+  deletion_protection = false
 
   tags = {
     Project = "identity"
