@@ -86,6 +86,13 @@ inputs = {
       zipkin         = { enabled = false }
     }
 
+    # A per-node agent must never be the pod the scheduler evicts to make
+    # room: on a nearly full node the AWS Load Balancer Controller
+    # (system-cluster-critical) preempted it and failed VerifyUp
+    # (2026-12-12). system-node-critical outranks it, as for kube-proxy
+    # and the CNI.
+    priorityClassName = "system-node-critical"
+
     resources = {
       requests = { cpu = "25m", memory = "64Mi" }
       limits   = { memory = "256Mi" }
