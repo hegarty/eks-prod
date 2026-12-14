@@ -35,6 +35,15 @@ spec:
         - key: node.cilium.io/agent-not-ready
           effect: NoSchedule
       expireAfter: 720h # recycle nodes monthly to pick up AMI/security patches
+      # Upper bound on draining a node Karpenter has decided to remove: after
+      # 10 minutes, pods still blocked by a PodDisruptionBudget are removed
+      # anyway. Without it, `eks-lifecycle down` hung until the 45-minute
+      # build timeout (2026-12-13): deleting this NodePool waits for its
+      # nodes, and Keycloak's PDBs (minAvailable: 1) could never be satisfied
+      # once the NodePool was gone. Voluntary consolidation still respects
+      # PDBs - Karpenter doesn't start it unless they allow it - so this only
+      # bounds drains that must happen (teardown, expiry, spot interruption).
+      terminationGracePeriod: 10m
   limits:
     cpu: "16"
     memory: 32Gi
