@@ -648,6 +648,40 @@ Merged to `main`, **not yet applied** (next `eks-lifecycle up`):
   role now trusts that (module `github_oidc/role` v1.1.0). For any new push role, read the
   repo's format first: `gh api repos/OWNER/REPO/actions/oidc/customization/sub`.
 
+## Update 2026-12-13/15 — ephemeral edge, faster lifecycle, source allow-list
+
+- **Ephemeral edge (2026-12-13):**
+  - `identity/edge` (ALB + WAF) and `identity/dns` are disposable. `dns` writes the four
+    alias A records in the management account's `devmoto.us` zone through role
+    `eks-prod-devmoto-edge-records` (landingzone; limited to those four names).
+  - The 4 hand-added hostname CNAMEs were deleted. The ACM validation CNAMEs and the
+    SES records stay.
+  - `deletion_protection = false` on the ALB.
+- **Teardown fixes:** the Karpenter NodePool `terminationGracePeriod: 10m` (#42) bounds
+  drains that a PDB would otherwise block. `otel_agent` runs as `system-node-critical`
+  (#40).
+- **Production (2026-12-14):**
+  - Keycloak prod and the app's OIDC sign-in are live (`eks-prod-gitops` #12).
+  - `session_key` in `commerce-intel/product-portfolio/devmoto-operators` was rotated,
+    because the old value wasn't valid base64 and the OIDC pod crash-looped.
+  - Lesson: when deleting a pod, name it. A label selector also deleted the healthy
+    pod, causing a few seconds of downtime.
+- **Source allow-list (#43, merged 2026-12-14; module `edge/public_alb/v1.1.0`):**
+  - The WAF returns 403 to every source except SSM `/eks-prod/edge/allowed-sources`
+    plus the NAT gateways' current IPs. `identity/edge` now has `dependency "nat"`.
+  - Manage it with `scripts/edge/allowed-sources.sh show|set|add|remove`. It refuses an
+    empty list and anything wider than /8, and it updates the live IP set when the edge
+    exists.
+  - Plan against the live edge (2026-12-14): 1 to add (IP set), 1 to change (web ACL),
+    0 to destroy. It wasn't applied by hand; the next `up` creates the edge with it.
+- **State:** the owner ran `eks-lifecycle down` on the night of 2026-12-14 (reported by
+  the owner; not re-checked here because the SSO session had expired).
+- **Next `up`:**
+  - check 200 from the owner's address and 403 from elsewhere, and that app sign-in
+    (through the NAT) works;
+  - compare stage times with the 2026-12-14 run `05df7dfc` (39 min, about the same as
+    before the provider mirror and parallelism 16).
+
 ## Update 2026-12-12 — DevMoto identity (Keycloak), shop_docs ADR-0019
 
 New: `us-east-1/workloads/identity/*`, `eks/addons/aws_load_balancer_controller/{role,addon}`
