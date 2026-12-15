@@ -1,6 +1,6 @@
 locals {
   module_path    = "edge/public_alb"
-  module_version = "v1.0.0"
+  module_version = "v1.1.0"
 }
 
 dependency "vpc" {
@@ -9,6 +9,13 @@ dependency "vpc" {
 
 dependency "certificate" {
   config_path = "../certificate"
+}
+
+# Its gateways' current public IPs join the allow-list (below), so in-cluster
+# callers - the app reaching its OIDC issuer - get through. The NAT is
+# disposable and gets a new address each `up`; this keeps up with it.
+dependency "nat" {
+  config_path = "../../../networking/nat"
 }
 
 include "root" {
@@ -35,6 +42,12 @@ terraform {
 # hosts a WAF rule also 404s any path with %, ;, \ or /.. (Keycloak decodes
 # and normalises paths, so /realms/devmoto/%2e%2e/master would otherwise
 # reach the master realm through the allow-listed prefix).
+#
+# SOURCE ALLOW-LIST: the WAF 403s every source not in SSM parameter
+# /eks-prod/edge/allowed-sources (the owner's address; never in Git) or the
+# NAT gateways' current IPs. Change it with scripts/edge/allowed-sources.sh,
+# which also updates the live IP set. Missing parameter -> this unit fails
+# to plan (closed, not open). Remove the input to open the edge again.
 #
 # DNS: ../dns writes the four hostname records (alias A) in the
 # management account's devmoto.us zone through a role limited to exactly
@@ -75,7 +88,10 @@ inputs = {
     }
   }
 
-  deny_body           = "Not Found"
+  allowed_source_parameter = "/eks-prod/edge/allowed-sources"
+  allowed_nat_gateway_ids  = values(dependency.nat.outputs.ids)
+
+  deny_body = "Not Found"
   # Off: eks-lifecycle down deletes the ALB with the cluster.
   deletion_protection = false
 
