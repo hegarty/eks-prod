@@ -63,7 +63,7 @@ write_list() {
   echo "parameter $PARAM = $value"
 
   local id; id=$(ipset_id)
-  if [[ $id == None ]]; then echo "WAF IP set  not found (edge down, or allow-list not applied yet): the next apply of identity/edge uses the new list"; return; fi
+  if [[ $id == None ]]; then echo "WAF IP set $IPSET not found (edge down, or allow-list not applied yet): the next apply of identity/edge uses the new list"; return; fi
   local nats; nats=$(aws ec2 describe-nat-gateways --filter Name=state,Values=available "Name=tag:Name,Values=$NAT_NAME" \
     --query 'NatGateways[].NatGatewayAddresses[].PublicIp' --output text)
   local all=("${norm[@]}") n
