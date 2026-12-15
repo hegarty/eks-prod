@@ -33,8 +33,9 @@ No secret value is ever in Terraform state.
 **Source allow-list (2026-12-14).** All four hostnames answer only the addresses in SSM
 parameter `/eks-prod/edge/allowed-sources` (kept out of Git) plus the eks-prod NAT gateways'
 current IPs (in-cluster callers such as the app reaching its issuer); everyone else gets
-403 "Forbidden". Change it with `scripts/edge/allowed-sources.sh set [addr...]` (no
-argument = this machine's public IPv4); it also updates the live IP set, so no apply is
+403 "Forbidden". Change it with `scripts/edge/allowed-sources.sh`: `set [addr...]` replaces the
+list, `add [addr...]` appends, `remove addr...` drops (it won't empty the list); no
+address = this machine's public IPv4. It also updates the live IP set, so no apply is
 needed. Consequence: GitHub-hosted runners can't reach the hostnames, so shop_keycloak's
 `postdeploy-staging` workflow fails by design; run `make verify-postdeploy` from an
 allowed address instead.
