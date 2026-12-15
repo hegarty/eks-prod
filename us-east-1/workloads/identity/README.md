@@ -7,7 +7,7 @@ outputs.
 | Unit | What | Lifecycle |
 |---|---|---|
 | `certificate` | ACM certificate for the four hostnames; outputs `validation_records` to add by hand to `devmoto.us` (management account) | **retained** |
-| `edge` | Public ALB `devmoto-edge` + WAF `devmoto-edge-paths`, allow-list listener rules, target groups `kc-*`/`app-*` | **disposable**: created on `up`, destroyed on `down` |
+| `edge` | Public ALB `devmoto-edge` + WAF `devmoto-edge-paths` (source allow-list, encoded-path refusal), allow-list listener rules, target groups `kc-*`/`app-*` | **disposable**: created on `up`, destroyed on `down` |
 | `dns` | Alias A records `auth.`/`app.devmoto.us` (+ `.staging`) → the current ALB, in the management account's `devmoto.us` zone through role `eks-prod-devmoto-edge-records` (landingzone; may change only those four names) | **disposable**, with `edge` |
 | `ses` | SES identity `auth.devmoto.us` (DKIM, `mail.auth.devmoto.us` MAIL FROM), SMTP sender users (no keys); outputs `dns_records` to add by hand | **retained** |
 | `secrets/{prod,staging}/*` | Empty Secrets Manager shells, populated by `scripts/keycloak/*` | **retained** |
@@ -29,6 +29,16 @@ Scripts (`scripts/keycloak/`):
 | `ses-smtp-credentials.sh` | SMTP password into Secrets Manager |
 
 No secret value is ever in Terraform state.
+
+**Source allow-list (2026-12-14).** All four hostnames answer only the addresses in SSM
+parameter `/eks-prod/edge/allowed-sources` (kept out of Git) plus the eks-prod NAT gateways'
+current IPs (in-cluster callers such as the app reaching its issuer); everyone else gets
+403 "Forbidden". Change it with `scripts/edge/allowed-sources.sh`: `set [addr...]` replaces the
+list, `add [addr...]` appends, `remove addr...` drops (it won't empty the list); no
+address = this machine's public IPv4. It also updates the live IP set, so no apply is
+needed. Consequence: GitHub-hosted runners can't reach the hostnames, so shop_keycloak's
+`postdeploy-staging` workflow fails by design; run `make verify-postdeploy` from an
+allowed address instead.
 
 **Applied 2026-12-12:** `certificate` (ISSUED), `edge` (ALB
 `devmoto-edge-865830531.us-east-1.elb.amazonaws.com`, WAF `devmoto-edge-paths`) and `ses`.
