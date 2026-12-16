@@ -1,6 +1,6 @@
 locals {
   module_path    = "edge/public_alb"
-  module_version = "v1.1.0"
+  module_version = "v1.1.1"
 }
 
 dependency "vpc" {
