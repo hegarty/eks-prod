@@ -648,6 +648,36 @@ Merged to `main`, **not yet applied** (next `eks-lifecycle up`):
   role now trusts that (module `github_oidc/role` v1.1.0). For any new push role, read the
   repo's format first: `gh api repos/OWNER/REPO/actions/oidc/customization/sub`.
 
+## Update 2026-12-15/16 — failed `up` (WAF description), fixed; v1.3 app promoted
+
+- **`up` on 2026-12-15 failed in PlatformUp** at `workloads/identity/edge`.
+  `CreateIPSet` returned a ValidationException because WAFv2 descriptions can't
+  contain parentheses, and v1.1.0's IP set description had them. The mocked module
+  tests don't check this.
+  - The CodePipeline console showed "Cannot read properties of undefined (reading
+    'length')". That message is a console glitch; the real error is in the build log.
+- **Fixed and merged 2026-12-15:**
+  - terraform #36, tag `edge/public_alb/v1.1.1`: new description, plus committed
+    module tests that assert AWS's description pattern for the IP set and web ACL;
+  - eks-prod #45: `identity/edge` pinned to v1.1.1.
+- **State left by the failed run:**
+  - the EKS cluster `eks-prod` was created (12m46s), and networking was up;
+  - the edge ALB, listeners and rules were created, but the WAF and IP set were not;
+  - no DNS records, so the hostnames don't resolve;
+  - later units, such as nodes and apps, didn't run.
+  - The next `up` reuses this from state. If a stale lock blocks it, use
+    `unlock --force` as on 2026-12-14.
+- **App:** `eks-prod-gitops` #15 moves staging and production to
+  `shop-product-portfolio` `v20261215-523e07fd4ea1`
+  (`sha256:f785b012…`; SKU guideline v1.3). ArgoCD rolls it out on the next `up`.
+- **Next `up`, checks pending:**
+  - the allow-list (200 from home, 403 elsewhere, app to Keycloak through the NAT);
+  - both Deployments on the new digest;
+  - passkey sign-in at app.devmoto.us, with the SKU form showing v1.3, `/auth/me`
+    and logout working;
+  - `make verify-postdeploy` run locally.
+- The owner has deprioritised `up` speed work for now.
+
 ## Update 2026-12-13/15 — ephemeral edge, faster lifecycle, source allow-list
 
 - **Ephemeral edge (2026-12-13):**
