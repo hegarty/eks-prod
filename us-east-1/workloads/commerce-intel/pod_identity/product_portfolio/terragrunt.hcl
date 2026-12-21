@@ -44,7 +44,7 @@ terraform {
 # One role for the web pod, the sync CronJob and the extract worker (same
 # ServiceAccount). It can read exactly four secrets; put and get objects in
 # the financial documents bucket (no delete, no list, no bypassing Object
-# Lock); and invoke one approved Claude model on Bedrock. No SQS, no other
+# Lock); and invoke one approved model on Bedrock (Nova 2 Lite). No SQS, no other
 # bucket, no other tenant's secrets. The Shopify app behind shopify_secret is
 # read-only.
 inputs = {
@@ -78,19 +78,31 @@ inputs = {
         Action   = ["s3:PutObject", "s3:GetObject"]
         Resource = ["${dependency.documents_bucket.outputs.bucket_arn}/*"]
       },
-      # Claude on Amazon Bedrock through the bedrock-mantle (Messages API)
-      # endpoint. CreateInference is authorised on the project resource and
-      # scoped to models with the bedrock-mantle:Model condition key
-      # (Service Authorization Reference, bedrock-mantle). Keep the model in
-      # step with EXTRACTION_MODEL in eks-prod-gitops.
+      # Invoice extraction: Amazon Nova 2 Lite through the Bedrock Converse API
+      # (app ADR 0009 amendment 2026-12-18), via the US cross-region inference
+      # profile (no in-region endpoint in us-east-1). Converse needs
+      # InvokeModel on the profile and on the foundation model in every
+      # region the profile routes to; the second statement only applies when
+      # called through this profile. Keep in step with EXTRACTION_MODEL in
+      # eks-prod-gitops.
       {
-        Sid      = "InvokeExtractionModel"
+        Sid      = "InvokeExtractionProfile"
         Effect   = "Allow"
-        Action   = ["bedrock-mantle:CreateInference"]
-        Resource = ["arn:aws:bedrock-mantle:${include.root.locals.aws_region}:${include.root.locals.account_id}:project/*"]
+        Action   = ["bedrock:InvokeModel"]
+        Resource = ["arn:aws:bedrock:${include.root.locals.aws_region}:${include.root.locals.account_id}:inference-profile/us.amazon.nova-2-lite-v1:0"]
+      },
+      {
+        Sid    = "InvokeExtractionModelViaProfile"
+        Effect = "Allow"
+        Action = ["bedrock:InvokeModel"]
+        Resource = [
+          "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-2-lite-v1:0",
+          "arn:aws:bedrock:us-east-2::foundation-model/amazon.nova-2-lite-v1:0",
+          "arn:aws:bedrock:us-west-2::foundation-model/amazon.nova-2-lite-v1:0",
+        ]
         Condition = {
           StringEquals = {
-            "bedrock-mantle:Model" = ["anthropic.claude-opus-5-5"]
+            "bedrock:InferenceProfileArn" = "arn:aws:bedrock:${include.root.locals.aws_region}:${include.root.locals.account_id}:inference-profile/us.amazon.nova-2-lite-v1:0"
           }
         }
       },
