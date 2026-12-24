@@ -44,7 +44,8 @@ terraform {
 # One role for the web pod, the sync CronJob and the extract worker (same
 # ServiceAccount). It can read exactly four secrets; put and get objects in
 # the financial documents bucket (no delete, no list, no bypassing Object
-# Lock); and invoke one approved model on Bedrock (Nova 2 Lite). No SQS, no other
+# Lock); invoke one approved model on Bedrock (Nova 2 Lite); and assume one
+# management-account role that can only invoke Claude for extraction. No SQS, no other
 # bucket, no other tenant's secrets. The Shopify app behind shopify_secret is
 # read-only.
 inputs = {
@@ -105,6 +106,17 @@ inputs = {
             "bedrock:InferenceProfileArn" = "arn:aws:bedrock:${include.root.locals.aws_region}:${include.root.locals.account_id}:inference-profile/us.amazon.nova-2-lite-v1:0"
           }
         }
+      },
+      # Invoice extraction on Claude (app ADR 0009 amendment 2026-12-24): this
+      # account is refused Anthropic models, so the worker assumes a role in
+      # the management account that can only invoke one Claude model
+      # (landingzone management_account/baseline/bedrock-extraction-invoker).
+      # The Nova statements above stay so a rollback is configuration only.
+      {
+        Sid      = "AssumeExtractionBedrockRole"
+        Effect   = "Allow"
+        Action   = ["sts:AssumeRole", "sts:TagSession"]
+        Resource = ["arn:aws:iam::907815944224:role/eks-prod-portfolio-extraction-bedrock"]
       },
     ]
   })
