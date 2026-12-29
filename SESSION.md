@@ -594,6 +594,22 @@ Every cross-repo pair (the three above that touch both `eks-prod` and
 consumption order — though `$MODULE_SOURCE` makes this moot for local
 iteration, it matters for anyone doing a clean checkout later.
 
+## Update 2026-12-28 — shop_ingestor's own Shopify app secret (#52, applied)
+
+Applied by hand from the PR branch on 2026-12-28, at the owner's request:
+- New unit `workloads/commerce-intel/secrets/shopify_devmoto_ingestor`
+  (`commerce-intel/shopify/devmoto/ingestor`, JSON `client_id`/`client_secret`, shop_docs
+  ADR-0021). The owner created the secret with its value first, so it was **imported**
+  (`terragrunt import aws_secretsmanager_secret.this commerce-intel/shopify/devmoto/ingestor`).
+  The apply only set the description and provider defaults; the value was not read or
+  changed. Retained like the other secret units.
+- `pod_identity/ingestor`: the `eks-prod-shop-ingestor` role now reads that secret
+  instead of `commerce-intel/shopify/devmoto` (plus the DB credentials and the raw-archive
+  write, unchanged). Live policy checked after apply.
+- Both units plan clean afterwards. The old `secrets/shopify_devmoto` unit is no longer
+  read by anything; remove it once the ingestor is verified.
+- Still needed for the ingestor: a `github_push/shop-ingestor` role and its CI release job.
+
 ## Update 2026-12-06 — Product Portfolio units and GitHub OIDC
 
 Merged to `main`, **not yet applied** (next `eks-lifecycle up`):
