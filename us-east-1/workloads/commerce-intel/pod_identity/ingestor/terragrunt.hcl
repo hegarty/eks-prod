@@ -11,8 +11,10 @@ dependency "raw_archive" {
   config_path = "../../s3/raw_archive"
 }
 
+# The ingestor's own Shopify app (client ID + secret), replacing the never-
+# populated commerce-intel/shopify/devmoto token secret (shop_ingestor#44).
 dependency "shopify_secret" {
-  config_path = "../../secrets/shopify_devmoto"
+  config_path = "../../secrets/shopify_devmoto_ingestor"
 }
 
 dependency "rds" {
