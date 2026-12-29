@@ -16,6 +16,10 @@ dependency "ecr_portfolio" {
   config_path = "../../../commerce-intel/ecr/shop-product-portfolio"
 }
 
+dependency "ecr_ingestor" {
+  config_path = "../../../commerce-intel/ecr/shop-ingestor"
+}
+
 dependency "ecr_keycloak" {
   config_path = "../../../identity/ecr/keycloak"
 }
@@ -54,6 +58,7 @@ inputs = {
         Action = ["ecr:DescribeImages", "ecr:BatchGetImage", "ecr:PutImage"]
         Resource = [
           dependency.ecr_portfolio.outputs.all.arn,
+          dependency.ecr_ingestor.outputs.all.arn,
           dependency.ecr_keycloak.outputs.all.arn,
           dependency.ecr_reconciler.outputs.all.arn,
         ]

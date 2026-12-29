@@ -594,6 +594,21 @@ Every cross-repo pair (the three above that touch both `eks-prod` and
 consumption order — though `$MODULE_SOURCE` makes this moot for local
 iteration, it matters for anyone doing a clean checkout later.
 
+## Update 2026-12-29 — shop_ingestor release: push role, promoted-image rule
+
+Branch `feat/ingestor-release`, **not applied** (owner applies):
+- New unit `workloads/commerce-intel/github_push/shop_ingestor`: role
+  `github-shop-ingestor-ecr-push`, trusted only for `hegarty/shop_ingestor` `main` (immutable
+  subject, repo ID 1372237653), push to `commerce-intel/shop-ingestor` only. Used by
+  shop_ingestor#45's `release` job. Plan: 2 to add. Retained in eks-lifecycle like the
+  portfolio's push role.
+- `ecr/shop-ingestor`: lifecycle rule 1 keeps `promoted-*` images, as
+  `shop-product-portfolio`'s. Plan: the lifecycle policy resource is replaced (1 add,
+  1 destroy); the repository is untouched.
+- `gitops/github/ecr_check` and `ecr_promote`: the ingestor repo added, so eks-prod-gitops
+  can check and protect its pinned digest. Plan: 1 change each.
+- Apply order: this, then merge shop_ingestor#45 (its first release needs the role).
+
 ## Update 2026-12-28 — shop_ingestor's own Shopify app secret (#52, applied)
 
 Applied by hand from the PR branch on 2026-12-28, at the owner's request:
