@@ -594,6 +594,32 @@ Every cross-repo pair (the three above that touch both `eks-prod` and
 consumption order — though `$MODULE_SOURCE` makes this moot for local
 iteration, it matters for anyone doing a clean checkout later.
 
+## Update 2026-12-31 — shop_advertising units (#55, applied)
+
+shop_docs ADR-0022 (Google Ads MVP). Applied from the PR branch on 2026-12-31 at the
+owner's request (SSO `org-admin`, exported credentials); all four units re-plan clean.
+- `secrets/google_ads_devmoto`: `commerce-intel/google-ads/devmoto`, created by hand with the
+  `devmoto-ads-mvp` JSON key on 2026-12-30, **imported**
+  (`terragrunt import aws_secretsmanager_secret.this commerce-intel/google-ads/devmoto`).
+  The apply only set the description; default KMS key, one version, value not read.
+- `ecr/shop-advertising`: `commerce-intel/shop-advertising`, the same 3 rules as `shop-ingestor`.
+  The first re-plan showed only an outputs diff (`tags` `null` -> `{}`). A `-refresh-only`
+  apply saved it.
+- `github_push/shop_advertising`: `github-shop-advertising-ecr-push`, sub
+  `repo:hegarty@1572067/shop_advertising@1518742648:ref:refs/heads/main`, push to its own
+  repo only. Planning it needs ECR applied first (dependency outputs). shop_advertising has
+  no rulesets until GitHub Pro, so any push to its `main` can use the role.
+- `pod_identity/advertising`: `eks-prod-shop-advertising` for SA `shop-advertising` in
+  `commerce-intel` (association `a-gjpzmtaebl6ibh8dy`). Its only permission is
+  `GetSecretValue` on the Google Ads secret. `simulate-principal-policy`: allowed on that secret,
+  implicitDeny on the ingestor's secret. The DB secret gets added at M2.
+- **Retained** in eks-lifecycle #33, all four. **The Pod Identity role is the first retained
+  `pod_identity` unit** (owner decision 2026-12-30). After the next `down`/`up`, check that the
+  association was recreated (`aws eks list-pod-identity-associations --cluster-name eks-prod
+  --namespace commerce-intel`).
+- To do: once the first image is in ECR, add `ecr/shop-advertising` to
+  `gitops/github/ecr_check` and `ecr_promote`, in a separate PR.
+
 ## Update 2026-12-29 — shop_ingestor release: push role, promoted-image rule (#53, applied)
 
 Applied from the PR branch on 2026-12-29 at the owner's request, then merged (`6a8dac1`).
