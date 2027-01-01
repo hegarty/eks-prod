@@ -22,13 +22,13 @@ dependency "rds" {
 
 # /ads sign-in through production Keycloak (amendment 1, D1): the devmoto-app
 # client secret (shared with Product Portfolio: one client for app.devmoto.us)
-# and this app's own session key.
+# and this app's own secret (session key, Google Ads customer ID).
 dependency "oidc_client_secret" {
   config_path = "../../../identity/secrets/prod/client_devmoto_app"
 }
 
 dependency "session_secret" {
-  config_path = "../../secrets/advertising_session"
+  config_path = "../../secrets/advertising_devmoto"
 }
 
 include "root" {
@@ -49,7 +49,7 @@ inputs = {
   service_account_name = "shop-advertising"
   role_name            = "eks-prod-shop-advertising"
   policy_name          = "eks-prod-shop-advertising-policy"
-  policy_description   = "Google Ads key, DB, devmoto-app OIDC client and /ads session secrets for shop_advertising"
+  policy_description   = "Google Ads key, DB, devmoto-app OIDC client and shop_advertising settings secrets"
 
   policy = jsonencode({
     Version = "2012-10-17"
