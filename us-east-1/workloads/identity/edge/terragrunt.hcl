@@ -67,6 +67,15 @@ inputs = {
       priority          = 100
       strict_paths      = true
     }
+    # shop_advertising's /ads app (shop_docs ADR-0022 amendment 1, D1): same
+    # host, same allow-list, evaluated before app-prod's catch-all. Attached by
+    # the ads-prod TargetGroupBinding in eks-prod-gitops.
+    "ads-prod" = {
+      hostname          = "app.devmoto.us"
+      path_patterns     = ["/ads", "/ads/*"]
+      health_check_path = "/healthz"
+      priority          = 105
+    }
     "app-prod" = {
       hostname          = "app.devmoto.us"
       path_patterns     = ["/*"]

@@ -8,10 +8,27 @@ dependency "cluster" {
 }
 
 # The Google Ads service account key (shop_docs ADR-0022). This role is its
-# only reader. The advertising schema's DB credentials are added here when
-# the service first stores data (M2).
+# only reader.
 dependency "google_ads_secret" {
   config_path = "../../secrets/google_ads_devmoto"
+}
+
+# The platform database (schema advertising, and Product Portfolio's tables
+# read-only; ADR-0022 amendment 1, decision 4): the RDS module's secret, the
+# same one shop_ingestor and Product Portfolio read.
+dependency "rds" {
+  config_path = "../../rds"
+}
+
+# /ads sign-in through production Keycloak (amendment 1, D1): the devmoto-app
+# client secret (shared with Product Portfolio: one client for app.devmoto.us)
+# and this app's own session key.
+dependency "oidc_client_secret" {
+  config_path = "../../../identity/secrets/prod/client_devmoto_app"
+}
+
+dependency "session_secret" {
+  config_path = "../../secrets/advertising_session"
 }
 
 include "root" {
@@ -32,16 +49,21 @@ inputs = {
   service_account_name = "shop-advertising"
   role_name            = "eks-prod-shop-advertising"
   policy_name          = "eks-prod-shop-advertising-policy"
-  policy_description   = "Google Ads service account key read for shop_advertising"
+  policy_description   = "Google Ads key, DB, devmoto-app OIDC client and /ads session secrets for shop_advertising"
 
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
       {
-        Sid      = "ReadGoogleAdsKey"
-        Effect   = "Allow"
-        Action   = ["secretsmanager:GetSecretValue"]
-        Resource = [dependency.google_ads_secret.outputs.secret_arn]
+        Sid    = "ReadAdvertisingSecrets"
+        Effect = "Allow"
+        Action = ["secretsmanager:GetSecretValue"]
+        Resource = [
+          dependency.google_ads_secret.outputs.secret_arn,
+          dependency.rds.outputs.secret_arn,
+          dependency.oidc_client_secret.outputs.secret_arn,
+          dependency.session_secret.outputs.secret_arn,
+        ]
       },
     ]
   })
